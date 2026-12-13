@@ -1,0 +1,64 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: devpassword_base44
+      POSTGRES_DB: app
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  setup:
+    image: node:22
+    working_dir: /app
+    volumes:
+      - .:/app
+    environment:
+      POSTGRES_URL: postgres://app:devpassword_base44@db:5432/app
+    command: >
+      bash -lc "corepack enable && corepack prepare pnpm@latest --activate &&
+      pnpm install --no-frozen-lockfile && pnpm db:migrate"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    image: node:22
+    working_dir: /app
+    volumes:
+      - .:/app
+    env_file:
+      - ./.env.base44-defaults
+      - /run/base44/app.env
+    environment:
+      POSTGRES_URL: postgres://app:devpassword_base44@db:5432/app
+      REDIS_URL: redis://redis:6379
+      BASE44_PUBLIC_HOST_SUFFIX: ${BASE44_PUBLIC_HOST_SUFFIX}
+      WATCHPACK_POLLING: "true"
+      PORT: "3000"
+    command: >
+      bash -lc "corepack enable && corepack prepare pnpm@latest --activate &&
+      pnpm dev -H 0.0.0.0 -p 3000"
+    ports:
+      - "3000:3000"
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
